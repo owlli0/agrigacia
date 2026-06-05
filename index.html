@@ -1,0 +1,897 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Тестирование - Базы данных (SQL)</title>
+    
+    <!-- React & ReactDOM -->
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+    
+    <!-- Babel for JSX -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Firebase SDK Compat (v10) -->
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
+
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #f3f4f6; }
+        .fade-in { animation: fadeIn 0.4s ease-in-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: #f1f1f1; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+        .secret-admin { position: fixed; bottom: 10px; right: 10px; font-size: 24px; opacity: 0; cursor: pointer; transition: opacity 0.3s; z-index: 100; }
+        .secret-admin:hover { opacity: 1; }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        // ==========================================
+        // 1. НАСТРОЙКИ FIREBASE
+        // ==========================================
+        const firebaseConfig = {
+            apiKey: "AIzaSyC6Dmq2y3Ya0wf4BFukmExDjW7dyoyg8I4",
+            authDomain: "test-agrigacia.firebaseapp.com",
+            projectId: "test-agrigacia",
+            storageBucket: "test-agrigacia.firebasestorage.app",
+            messagingSenderId: "242008977729",
+            appId: "1:242008977729:web:3624bc18ce85a0011331c0",
+            measurementId: "G-XF75D05GW7"
+        };
+
+        let app;
+        if (typeof __firebase_config !== 'undefined') {
+             app = firebase.initializeApp(JSON.parse(__firebase_config));
+        } else if (!firebase.apps.length) {
+             app = firebase.initializeApp(firebaseConfig);
+        } else {
+             app = firebase.app();
+        }
+
+        const db = firebase.firestore();
+        const auth = firebase.auth();
+
+        const getPath = (col) => {
+            if (typeof __app_id !== 'undefined' && __app_id) {
+                return `artifacts/${__app_id}/public/data/${col}`;
+            }
+            return col;
+        };
+
+        // ==========================================
+        // 2. ИСХОДНЫЕ ВОПРОСЫ (Загружаются из твоего документа)
+        // ==========================================
+        const INITIAL_QUESTIONS = [
+            { num: 1, text: "Вопрос 1. Какую таблицу из вашего списка невозможно удалить, пока не удалена таблица MEDICAL_CARDS?", options: [
+                { text: "APPOINTMENTS", isCorrect: false }, { text: "PATIENTS", isCorrect: true }, { text: "DOCTORS", isCorrect: false }, { text: "SERVICES", isCorrect: false }, { text: "SPECIALTIES", isCorrect: false }
+            ]},
+            { num: 2, text: "Вопрос 2. Студент пытается добавить пациента и указывает вручную patient_id = 1. Какую ошибку выдаст Firebird, если скрипт заполнения данных уже был выполнен полностью?", options: [
+                { text: "Ошибка FOREIGN KEY violation", isCorrect: false }, { text: "Ошибка PRIMARY KEY violation (ID 1 уже занят Ивановым Иваном)", isCorrect: true }, { text: "Ошибка CHECK constraint", isCorrect: false }, { text: "Ошибка типа данных", isCorrect: false }, { text: "Ошибка не возникнет, запись просто обновится", isCorrect: false }
+            ]},
+            { num: 3, text: "Вопрос 3. Посмотрите структуру таблицы MEDICAL_CARDS. Какое именно поле гарантирует, что у пациента 'Михайлов Андрей' (ID=11) не может появиться вторая медицинская карта?", options: [
+                { text: "card_id", isCorrect: false }, { text: "card_number", isCorrect: false }, { text: "patient_id с ограничением UNIQUE", isCorrect: true }, { text: "creation_date", isCorrect: false }, { text: "blood_type", isCorrect: false }
+            ]},
+            { num: 4, text: "Вопрос 4. Выполните (или проанализируйте) запрос: SELECT FIRST 1 last_name FROM PATIENTS ORDER BY birth_date. Чья фамилия будет в результате?", options: [
+                { text: "Иванов", isCorrect: false }, { text: "Абрамова", isCorrect: false }, { text: "Андреев (он самый старший, 1974 г.р.)", isCorrect: true }, { text: "Макарова", isCorrect: false }, { text: "Богданова", isCorrect: false }
+            ]},
+            { num: 5, text: "Вопрос 5. Сколько уникальных групп крови прописано в ограничении CHECK для таблицы MEDICAL_CARDS?", options: [
+                { text: "4", isCorrect: false }, { text: "8", isCorrect: true }, { text: "50", isCorrect: false }, { text: "2", isCorrect: false }, { text: "Ограничение не задано", isCorrect: false }
+            ]},
+            { num: 6, text: "Вопрос 6. В таблице SERVICES есть услуга 'Лазерная коррекция'. В каком именно департаменте (department) она числится?", options: [
+                { text: "Терапия", isCorrect: false }, { text: "Хирургия", isCorrect: false }, { text: "Офтальмология", isCorrect: true }, { text: "УЗИ", isCorrect: false }, { text: "КТ", isCorrect: false }
+            ]},
+            { num: 7, text: "Вопрос 7. Какое осмысленное имя (Constraint Name) дано ограничению, которое запрещает вводить будущую дату рождения в таблицу PATIENTS?", options: [
+                { text: "PRIMARY KEY", isCorrect: false }, { text: "NOT NULL", isCorrect: false }, { text: "CHK_PATIENTS_BIRTH_DATE", isCorrect: true }, { text: "FK_MEDICAL_CARDS", isCorrect: false }, { text: "UQ_PATIENTS_NAME", isCorrect: false }
+            ]},
+            { num: 8, text: "Вопрос 8. В таблице DOCTORS поле specialty_id может быть пустым. Какой оператор нужно использовать, чтобы найти всех врачей, которым еще не назначена специальность?", options: [
+                { text: "WHERE specialty_id = 0", isCorrect: false }, { text: "WHERE specialty_id = ''", isCorrect: false }, { text: "WHERE specialty_id IS NULL", isCorrect: true }, { text: "WHERE specialty_id LIKE 'None'", isCorrect: false }, { text: "WHERE specialty_id EMPTY", isCorrect: false }
+            ]},
+            { num: 9, text: "Вопрос 9. Какая услуга в вашей базе данных является самой дорогой (имеет максимальный price)?", options: [
+                { text: "МРТ головного мозга", isCorrect: false }, { text: "Лазерная коррекция", isCorrect: true }, { text: "Холтер", isCorrect: false }, { text: "Лечение кариеса", isCorrect: false }, { text: "Приём кардиолога", isCorrect: false }
+            ]},
+            { num: 10, text: "Вопрос 10. Какая специальность (ID) соответствует врачу по фамилии Сидоров?", options: [
+                { text: "1", isCorrect: false }, { text: "2", isCorrect: false }, { text: "3", isCorrect: true }, { text: "4", isCorrect: false }, { text: "10", isCorrect: false }
+            ]},
+            { num: 11, text: "Вопрос 11. Студенту нужно найти пациентов, у которых в адресе упоминается «ул. Ленина». Какой оператор будет работать правильно?", options: [
+                { text: "WHERE address = 'ул. Ленина'", isCorrect: false }, { text: "WHERE address LIKE '%ул. Ленина%'", isCorrect: true }, { text: "WHERE address IN ('ул. Ленина')", isCorrect: false }, { text: "WHERE address BETWEEN 'ул. Ленина' AND 'ул. Мира'", isCorrect: false }, { text: "WHERE address IS NOT NULL", isCorrect: false }
+            ]},
+            { num: 12, text: "Вопрос 12. Какое ограничение (Constraint) не позволит добавить запись в APPOINTMENTS, если ID карты (card_id) не существует в таблице MEDICAL_CARDS?", options: [
+                { text: "PK_APPOINTMENTS", isCorrect: false }, { text: "FK_APPOINTMENTS_CARD", isCorrect: true }, { text: "UQ_MEDICAL_CARDS_NUMBER", isCorrect: false }, { text: "CHK_APPOINTMENTS_DATE", isCorrect: false }, { text: "NOT NULL", isCorrect: false }
+            ]},
+            { num: 13, text: "Вопрос 13. Какой тип данных используется в вашей базе для столбца appointment_time и почему?", options: [
+                { text: "DATE, потому что время — это часть даты", isCorrect: false }, { text: "TIME, так как это специальный тип для хранения времени в Firebird", isCorrect: true }, { text: "VARCHAR, так как время пишется буквами", isCorrect: false }, { text: "INTEGER, чтобы считать минуты", isCorrect: false }, { text: "DECIMAL, чтобы хранить время с долями секунды", isCorrect: false }
+            ]},
+            { num: 14, text: "Вопрос 14. Выполните запрос: SELECT SUM(price) FROM SERVICES WHERE department = 'Лаборатория'. Какую сумму вы получите?", options: [
+                { text: "600", isCorrect: false }, { text: "1500", isCorrect: false }, { text: "2100", isCorrect: true }, { text: "3000", isCorrect: false }, { text: "0", isCorrect: false }
+            ]},
+            { num: 15, text: "Вопрос 15. Проанализируйте таблицу SERVICES в вашем скрипте. Какая услуга окажется в первой строке результата, если выполнить запрос: SELECT FIRST 1 * FROM SERVICES ORDER BY price ASC ?", options: [
+                { text: "Приём терапевта", isCorrect: false }, { text: "Приём педиатра", isCorrect: false }, { text: "Общий анализ крови", isCorrect: true }, { text: "Проверка зрения", isCorrect: false }, { text: "Вакцинация", isCorrect: false }
+            ]},
+            { num: 16, text: "Вопрос 16. Какой индекс (INDEX) был создан специально для ускорения поиска пациентов по их полному имени?", options: [
+                { text: "IDX_APPOINTMENTS_DATE", isCorrect: false }, { text: "IDX_PATIENTS_NAME (составной индекс last_name + first_name)", isCorrect: true }, { text: "PK_PATIENTS", isCorrect: false }, { text: "IDX_SERVICES_PRICE", isCorrect: false }, { text: "FK_MEDICAL_CARDS_PATIENT", isCorrect: false }
+            ]},
+            { num: 17, text: "Вопрос 17. Студент написал: SELECT department, AVG(price) FROM SERVICES. Почему Firebird выдаст ошибку?", options: [
+                { text: "Нельзя считать среднюю цену для текста", isCorrect: false }, { text: "Поле department должно быть в блоке GROUP BY", isCorrect: true }, { text: "В таблице SERVICES нет поля department", isCorrect: false }, { text: "Нужно использовать COUNT вместо AVG", isCorrect: false }, { text: "Забыто ключевое слово DISTINCT", isCorrect: false }
+            ]},
+            { num: 18, text: "Вопрос 18. Какое ограничение (Constraint) в таблице SPECIALTIES запрещает создать две специальности с одинаковым названием 'Хирург'?", options: [
+                { text: "PK_SPECIALTIES", isCorrect: false }, { text: "UQ_SPECIALTIES_NAME", isCorrect: true }, { text: "FK_DOCTORS_SPECIALTY", isCorrect: false }, { text: "NOT NULL", isCorrect: false }, { text: "CHECK", isCorrect: false }
+            ]},
+            { num: 20, text: "Вопрос 20. Какая услуга стоит ровно 2000 рублей и относится к отделению 'Неврология'?", options: [
+                { text: "ЭЭГ", isCorrect: false }, { text: "Чистка зубов", isCorrect: false }, { text: "Приём невролога", isCorrect: true }, { text: "Приём гинеколога", isCorrect: false }, { text: "Проверка зрения", isCorrect: false }
+            ]},
+            { num: 21, text: "Вопрос 21. Что вернет запрос: SELECT FIRST 1 service_name FROM SERVICES ORDER BY price DESC?", options: [
+                { text: "Приём терапевта", isCorrect: false }, { text: "Лазерная коррекция", isCorrect: true }, { text: "МРТ головного мозга", isCorrect: false }, { text: "Удаление зуба", isCorrect: false }, { text: "УЗИ сердца", isCorrect: false }
+            ]},
+            { num: 22, text: "Вопрос 22. Какое свойство поля card_id в таблице MEDICAL_CARDS позволяет не вводить его номер вручную?", options: [
+                { text: "VARCHAR(20)", isCorrect: false }, { text: "NOT NULL", isCorrect: false }, { text: "GENERATED BY DEFAULT AS IDENTITY", isCorrect: true }, { text: "UNIQUE", isCorrect: false }, { text: "FOREIGN KEY", isCorrect: false }
+            ]},
+            { num: 23, text: "Вопрос 23. Какое условие в блоке HAVING позволит найти отделения, в которых сумма цен всех услуг превышает 10000?", options: [
+                { text: "WHERE price > 10000", isCorrect: false }, { text: "HAVING COUNT(*) > 10000", isCorrect: false }, { text: "HAVING SUM(price) > 10000", isCorrect: true }, { text: "GROUP BY price", isCorrect: false }, { text: "HAVING price > 10000", isCorrect: false }
+            ]},
+            { num: 24, text: "Вопрос 24. Что делает оператор BETWEEN в запросе к вашей базе: WHERE duration_minutes BETWEEN 20 AND 30?", options: [
+                { text: "Ищет услуги длительностью только 20 или 30 минут", isCorrect: false }, { text: "Ищет услуги длительностью от 20 до 30 минут включительно", isCorrect: true }, { text: "Ищет услуги, которые не длятся 25 минут", isCorrect: false }, { text: "Считает среднюю длительность", isCorrect: false }, { text: "Выдает ошибку, так как это текстовый оператор", isCorrect: false }
+            ]},
+            { num: 25, text: "Вопрос 25. Если выполнить запрос: SELECT FIRST 1 service_name FROM SERVICES ORDER BY duration_minutes ASC, какую услугу мы увидим?", options: [
+                { text: "Проверка зрения", isCorrect: false }, { text: "Общий анализ крови", isCorrect: true }, { text: "Биохимия крови", isCorrect: false }, { text: "Вакцинация", isCorrect: false }, { text: "Приём терапевта", isCorrect: false }
+            ]},
+            { num: 26, text: "Вопрос 26. Какой результат даст запрос: SELECT COUNT(DISTINCT patient_id) FROM APPOINTMENTS?", options: [
+                { text: "Общее количество записей на прием", isCorrect: false }, { text: "Количество уникальных пациентов, которые хотя бы раз записались к врачу", isCorrect: true }, { text: "Количество пациентов в клинике", isCorrect: false }, { text: "Список всех ID пациентов", isCorrect: false }, { text: "Ошибку синтаксиса", isCorrect: false }
+            ]},
+            { num: 27, text: "Вопрос 27. Почему в таблице APPOINTMENTS нельзя сразу удалить врача, у которого есть запланированные приемы?", options: [
+                { text: "Врач — это первичный ключ", isCorrect: false }, { text: "Мешает ограничение UNIQUE", isCorrect: false }, { text: "Нарушится ссылочная целостность (ограничение FK_APPOINTMENTS_DOCTOR)", isCorrect: true }, { text: "Мешает индекс IDX_DOCTORS_NAME", isCorrect: false }, { text: "Нужно сначала обновить время приема", isCorrect: false }
+            ]},
+            { num: 28, text: "Вопрос 28. Какое ограничение в медцентре гарантирует, что дата приема (appointment_date) не может быть установлена на вчерашний день?", options: [
+                { text: "PK_APPOINTMENTS", isCorrect: false }, { text: "FK_APPOINTMENTS_PATIENT", isCorrect: false }, { text: "CHK_APPOINTMENTS_DATE (appointment_date >= CURRENT_DATE)", isCorrect: true }, { text: "UNIQUE (appointment_date)", isCorrect: false }, { text: "NOT NULL (appointment_time)", isCorrect: false }
+            ]},
+            { num: 29, text: "Вопрос 29. Нужно узнать общую стоимость услуг по отделению 'Стоматология'. Какой запрос правильный?", options: [
+                { text: "SELECT SUM(price) FROM SERVICES WHERE department = 'Стоматология'", isCorrect: true }, { text: "SELECT AVG(price) FROM SERVICES WHERE department = 'Стоматология'", isCorrect: false }, { text: "SELECT COUNT(*) FROM SERVICES GROUP BY department", isCorrect: false }, { text: "SELECT MAX(price) FROM SERVICES HAVING department = 'Стоматология'", isCorrect: false }, { text: "SELECT price FROM SERVICES WHERE service_name LIKE 'Зуб%'", isCorrect: false }
+            ]},
+            { num: 30, text: "Вопрос 30. Что произойдет, если в таблицу SPECIALTIES вставить запись: INSERT INTO SPECIALTIES (name) VALUES ('Терапевт')?", options: [
+                { text: "Добавится второй терапевт", isCorrect: false }, { text: "Ошибка нарушения UNIQUE (UQ_SPECIALTIES_NAME)", isCorrect: true }, { text: "Запись обновится", isCorrect: false }, { text: "Ошибка PRIMARY KEY", isCorrect: false }, { text: "Запись добавится с новым ID", isCorrect: false }
+            ]},
+            { num: 31, text: "Вопрос 31. Какой оператор найдет всех пациентов, чьи фамилии заканчиваются на букву «а» (например, Петрова, Козлова)?", options: [
+                { text: "LIKE 'а%'", isCorrect: false }, { text: "LIKE '%а'", isCorrect: true }, { text: "LIKE '_а'", isCorrect: false }, { text: "= 'а'", isCorrect: false }, { text: "IN ('а')", isCorrect: false }
+            ]},
+            { num: 32, text: "Вопрос 32. В чем смысл названия ограничения PK_SPECIALTIES?", options: [
+                { text: "Это тип данных", isCorrect: false }, { text: "Это команда на создание", isCorrect: false }, { text: "Это имя первичного ключа таблицы специальностей для удобства диагностики ошибок", isCorrect: true }, { text: "Это связь с врачами", isCorrect: false }, { text: "Это имя индекса", isCorrect: false }
+            ]},
+            { num: 33, text: "Вопрос 33. Посмотрите связи в вашей базе. Что произойдет, если вы удалите запись о пациенте №1, не удалив его медицинскую карту?", options: [
+                { text: "Карта удалится автоматически", isCorrect: false }, { text: "ID карты станет NULL", isCorrect: false }, { text: "Ошибка нарушения FOREIGN KEY (Referential Integrity)", isCorrect: true }, { text: "Карта останется в базе «сиротой»", isCorrect: false }, { text: "База данных зависнет", isCorrect: false }
+            ]},
+            { num: 34, text: "Вопрос 34. Какой запрос поможет найти среднюю длительность (duration_minutes) всех услуг в департаменте 'УЗИ'?", options: [
+                { text: "SELECT SUM(duration_minutes) FROM SERVICES WHERE department = 'УЗИ'", isCorrect: false }, { text: "SELECT AVG(duration_minutes) FROM SERVICES WHERE department = 'УЗИ'", isCorrect: true }, { text: "SELECT COUNT(duration_minutes) FROM SERVICES", isCorrect: false }, { text: "SELECT MAX(duration_minutes) FROM SERVICES GROUP BY department", isCorrect: false }, { text: "SELECT FIRST 1 duration_minutes FROM SERVICES", isCorrect: false }
+            ]},
+            { num: 35, text: "Вопрос 35. Что вернет запрос: SELECT DISTINCT specialty_id FROM DOCTORS?", options: [
+                { text: "Список всех 20 врачей", isCorrect: false }, { text: "Список уникальных ID специальностей, по которым реально работают врачи в клинике", isCorrect: true }, { text: "Список всех названий специальностей", isCorrect: false }, { text: "Одну цифру — количество специальностей", isCorrect: false }, { text: "Ошибку синтаксиса", isCorrect: false }
+            ]}
+        ];
+
+        const { useState, useEffect } = React;
+
+        // ==========================================
+        // 3. ОСНОВНОЕ ПРИЛОЖЕНИЕ
+        // ==========================================
+        function App() {
+            const [user, setUser] = useState(null);
+            const [loading, setLoading] = useState(true);
+            const [config, setConfig] = useState(null);
+            const [view, setView] = useState('student_start'); 
+            const [studentData, setStudentData] = useState({ name: '', group: '' });
+            const [finalScore, setFinalScore] = useState({ score: 0, max: 0 });
+            
+            useEffect(() => {
+                const initFirebase = async () => {
+                    try {
+                        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                            await auth.signInWithCustomToken(__initial_auth_token);
+                        } else {
+                            await auth.signInAnonymously();
+                        }
+                        
+                        auth.onAuthStateChanged(async (u) => {
+                            if (u) {
+                                setUser(u);
+                                await checkAndInitData();
+                            }
+                        });
+                    } catch (e) {
+                        console.error("Auth error:", e);
+                        setLoading(false);
+                    }
+                };
+                initFirebase();
+            }, []);
+
+            const checkAndInitData = async () => {
+                try {
+                    const settingsRef = db.collection(getPath('settings')).doc('config');
+                    let doc = await settingsRef.get();
+                    
+                    if (!doc.exists) {
+                        await settingsRef.set({
+                            isOpen: true,
+                            adminUser: 'admin',
+                            adminPass: 'admin123',
+                            groups: ['ИСП-21', 'ИСП-22', 'ПКС-31', 'ПИ-11']
+                        });
+                        doc = await settingsRef.get();
+                    }
+                    setConfig(doc.data());
+
+                    const qsRef = db.collection(getPath('questions'));
+                    const qs = await qsRef.limit(1).get();
+                    if (qs.empty) {
+                        for (let q of INITIAL_QUESTIONS) {
+                            await qsRef.add(q);
+                        }
+                    }
+
+                    settingsRef.onSnapshot(snap => {
+                        if (snap.exists) setConfig(snap.data());
+                    });
+
+                } catch (e) {
+                    console.error("Init data error:", e);
+                }
+                setLoading(false);
+            };
+
+            if (loading) return <div className="min-h-screen flex items-center justify-center bg-gray-50 text-xl font-semibold text-gray-600">🚀 Загрузка системы...</div>;
+
+            return (
+                <div className="min-h-screen relative pb-10 bg-gray-50">
+                    {view === 'student_start' && <StudentStart config={config} onStart={(data) => { setStudentData(data); setView('student_test'); }} />}
+                    {view === 'student_test' && <StudentTest studentData={studentData} onFinish={(res) => { setFinalScore(res); setView('student_result'); }} />}
+                    {view === 'student_result' && <StudentResult result={finalScore} />}
+                    
+                    {view === 'admin_login' && <AdminLogin config={config} onSuccess={() => setView('admin_panel')} onBack={() => setView('student_start')} />}
+                    {view === 'admin_panel' && <AdminPanel config={config} onLogout={() => setView('student_start')} />}
+
+                    {/* Секретная кнопка входа админа */}
+                    {view === 'student_start' && (
+                        <div className="secret-admin" title="Вход преподавателя" onClick={() => setView('admin_login')}>
+                            ❤️
+                        </div>
+                    )}
+                </div>
+            );
+        }
+
+        // ==========================================
+        // 4. ЭКРАНЫ СТУДЕНТА
+        // ==========================================
+        function StudentStart({ config, onStart }) {
+            const [name, setName] = useState('');
+            const [group, setGroup] = useState('');
+            const [error, setError] = useState('');
+
+            if (!config?.isOpen) {
+                return (
+                    <div className="min-h-screen flex items-center justify-center fade-in px-4">
+                        <div className="bg-white p-10 rounded-2xl shadow-xl text-center max-w-md w-full">
+                            <div className="text-6xl mb-6">🔒</div>
+                            <h2 className="text-2xl font-bold text-gray-800 mb-2">Тестирование закрыто</h2>
+                            <p className="text-gray-500">Преподаватель временно ограничил доступ. Пожалуйста, подождите команду для старта.</p>
+                        </div>
+                    </div>
+                );
+            }
+
+            const handleStart = (e) => {
+                e.preventDefault();
+                if (name.trim().length < 3) { setError('Пожалуйста, введите Ваше полное имя и фамилию'); return; }
+                if (!group) { setError('Пожалуйста, выберите Вашу группу из списка'); return; }
+                onStart({ name, group });
+            };
+
+            return (
+                <div className="min-h-screen flex items-center justify-center p-4 fade-in">
+                    <form onSubmit={handleStart} className="bg-white p-8 rounded-3xl shadow-xl max-w-md w-full border-t-8 border-blue-500">
+                        <h2 className="text-3xl font-extrabold text-center text-gray-800 mb-2">Тестирование</h2>
+                        <h3 className="text-md text-center text-blue-600 font-medium mb-6 pb-6 border-b border-gray-100">SQL и Базы Данных</h3>
+                        
+                        {error && <div className="bg-red-50 text-red-600 p-4 rounded-xl mb-6 text-sm font-medium flex items-center gap-2"><span>⚠️</span>{error}</div>}
+
+                        <div className="mb-5">
+                            <label className="block text-gray-700 text-sm font-bold mb-2 ml-1">Фамилия и Имя</label>
+                            <input type="text" value={name} onChange={e => setName(e.target.value)} placeholder="Например: Иванов Иван" 
+                                className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all bg-gray-50 hover:bg-white"/>
+                        </div>
+
+                        <div className="mb-8">
+                            <label className="block text-gray-700 text-sm font-bold mb-2 ml-1">Учебная группа</label>
+                            <select value={group} onChange={e => setGroup(e.target.value)} 
+                                className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all bg-gray-50 hover:bg-white cursor-pointer">
+                                <option value="">-- Выберите из списка --</option>
+                                {config?.groups?.map((g, i) => <option key={i} value={g}>{g}</option>)}
+                            </select>
+                        </div>
+
+                        <button type="submit" className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-4 px-4 rounded-xl transition-colors shadow-lg shadow-blue-200 flex justify-center items-center gap-2">
+                            Начать тест <span>🚀</span>
+                        </button>
+                    </form>
+                </div>
+            );
+        }
+
+        function StudentTest({ studentData, onFinish }) {
+            const [questions, setQuestions] = useState([]);
+            const [answers, setAnswers] = useState({});
+            const [loading, setLoading] = useState(true);
+            const [submitting, setSubmitting] = useState(false);
+
+            useEffect(() => {
+                db.collection(getPath('questions')).orderBy('num').get().then(snap => {
+                    setQuestions(snap.docs.map(d => ({id: d.id, ...d.data()})));
+                    setLoading(false);
+                });
+            }, []);
+
+            const handleSubmit = async () => {
+                if(Object.keys(answers).length < questions.length && !confirm('Вы ответили не на все вопросы. Точно хотите завершить тест?')) return;
+                
+                setSubmitting(true);
+                let score = 0;
+                let detailedAnswers = [];
+
+                questions.forEach(q => {
+                    const selectedIdx = answers[q.id];
+                    let isCorrect = false;
+                    let selectedText = "Не ответил";
+
+                    if (selectedIdx !== undefined && selectedIdx !== null) {
+                        const selectedOpt = q.options[selectedIdx];
+                        isCorrect = selectedOpt ? selectedOpt.isCorrect : false;
+                        selectedText = selectedOpt ? selectedOpt.text : "Не ответил";
+                    }
+
+                    if(isCorrect) score++;
+                    
+                    detailedAnswers.push({
+                        questionText: q.text,
+                        selectedText: selectedText,
+                        isCorrect: isCorrect
+                    });
+                });
+
+                await db.collection(getPath('results')).add({
+                    studentName: studentData.name,
+                    group: studentData.group,
+                    score: score,
+                    maxScore: questions.length,
+                    answers: detailedAnswers,
+                    timestamp: firebase.firestore.FieldValue.serverTimestamp()
+                });
+
+                onFinish({ score: score, max: questions.length });
+            };
+
+            if (loading) return <div className="text-center mt-20 text-xl font-medium text-gray-500">Загрузка вопросов... ⏳</div>;
+
+            return (
+                <div className="max-w-3xl mx-auto p-4 pt-8 fade-in">
+                    <div className="bg-white rounded-2xl shadow-sm p-5 mb-8 sticky top-4 z-10 border border-gray-200 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+                        <div className="flex items-center gap-3">
+                            <div className="w-12 h-12 bg-blue-100 text-blue-600 rounded-full flex items-center justify-center font-bold text-xl">
+                                {studentData.name.charAt(0)}
+                            </div>
+                            <div>
+                                <div className="font-bold text-gray-800 text-lg">{studentData.name}</div>
+                                <div className="text-sm text-gray-500 font-medium">Группа: {studentData.group}</div>
+                            </div>
+                        </div>
+                        <div className="text-sm bg-blue-50 text-blue-700 px-4 py-2 rounded-xl font-bold border border-blue-100">
+                            Прогресс: {Object.keys(answers).length} из {questions.length}
+                        </div>
+                    </div>
+
+                    <div className="space-y-6">
+                        {questions.map((q, i) => (
+                            <div key={q.id} className="bg-white rounded-2xl shadow-sm p-6 border border-gray-100 hover:border-blue-100 transition-colors">
+                                <h3 className="text-lg font-semibold text-gray-800 mb-5 whitespace-pre-wrap leading-relaxed">{q.text}</h3>
+                                <div className="space-y-3">
+                                    {q.options.map((opt, optIdx) => (
+                                        <label key={optIdx} className={`block p-4 rounded-xl border-2 cursor-pointer transition-all duration-200 ${answers[q.id] === optIdx ? 'bg-blue-50 border-blue-500 shadow-sm' : 'border-gray-100 hover:bg-gray-50 hover:border-gray-300'}`}>
+                                            <div className="flex items-center">
+                                                <input type="radio" name={`q_${q.id}`} 
+                                                    className="w-5 h-5 text-blue-600 border-gray-300 focus:ring-blue-500 cursor-pointer"
+                                                    checked={answers[q.id] === optIdx}
+                                                    onChange={() => setAnswers({...answers, [q.id]: optIdx})}
+                                                />
+                                                <span className={`ml-3 ${answers[q.id] === optIdx ? 'text-blue-800 font-medium' : 'text-gray-700'}`}>{opt.text}</span>
+                                            </div>
+                                        </label>
+                                    ))}
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+
+                    <div className="mt-10 mb-20 flex justify-end">
+                        <button onClick={handleSubmit} disabled={submitting} 
+                            className={`w-full md:w-auto px-8 py-4 rounded-xl text-white font-bold text-lg shadow-lg flex items-center justify-center gap-2 ${submitting ? 'bg-gray-400' : 'bg-green-500 hover:bg-green-600 transition-colors'}`}>
+                            {submitting ? 'Сохранение результатов...' : 'Завершить тест 🏁'}
+                        </button>
+                    </div>
+                </div>
+            );
+        }
+
+        function StudentResult({ result }) {
+            const percentage = Math.round((result.score / result.max) * 100);
+            let feedback = "Отличная работа!";
+            let emoji = "🏆";
+            if(percentage < 50) { feedback = "Нужно больше практики."; emoji = "📚"; }
+            else if(percentage < 75) { feedback = "Хороший результат!"; emoji = "👍"; }
+
+            return (
+                <div className="min-h-screen flex items-center justify-center p-4 fade-in">
+                    <div className="bg-white p-10 rounded-3xl shadow-2xl text-center max-w-md w-full border-t-8 border-green-500">
+                        <div className="text-7xl mb-4">{emoji}</div>
+                        <h2 className="text-3xl font-extrabold text-gray-800 mb-2">Тест завершен!</h2>
+                        <p className="text-gray-500 mb-8 font-medium">{feedback}</p>
+                        
+                        <div className="bg-gray-50 rounded-2xl p-6 mb-8 border border-gray-100">
+                            <div className="text-sm text-gray-500 uppercase tracking-wider font-bold mb-2">Ваш итоговый балл</div>
+                            <div className="text-6xl font-black text-blue-600 flex justify-center items-baseline gap-2">
+                                {result.score} <span className="text-2xl text-gray-400 font-semibold">/ {result.max}</span>
+                            </div>
+                            <div className="mt-3 text-sm text-gray-500 font-medium border-t border-gray-200 pt-3">
+                                Успешность: {percentage}%
+                            </div>
+                        </div>
+                        
+                        <button onClick={() => window.location.reload()} className="text-blue-600 hover:text-blue-800 font-bold bg-blue-50 px-6 py-3 rounded-xl hover:bg-blue-100 transition-colors">
+                            Вернуться на главную
+                        </button>
+                    </div>
+                </div>
+            );
+        }
+
+        // ==========================================
+        // 5. ПАНЕЛЬ ПРЕПОДАВАТЕЛЯ (АДМИНА)
+        // ==========================================
+        function AdminLogin({ config, onSuccess, onBack }) {
+            const [login, setLogin] = useState('');
+            const [password, setPassword] = useState('');
+            const [error, setError] = useState('');
+
+            const handleLogin = (e) => {
+                e.preventDefault();
+                if (login === config.adminUser && password === config.adminPass) {
+                    onSuccess();
+                } else {
+                    setError('Неверный логин или пароль');
+                }
+            };
+
+            return (
+                <div className="min-h-screen flex items-center justify-center bg-slate-900 p-4 fade-in">
+                    <div className="bg-white p-8 rounded-2xl shadow-2xl max-w-sm w-full border-t-4 border-indigo-500">
+                        <div className="flex justify-center mb-4 text-4xl">🎓</div>
+                        <h2 className="text-2xl font-bold text-center text-slate-800 mb-6">Панель преподавателя</h2>
+                        {error && <div className="bg-red-50 text-red-600 p-3 rounded-lg mb-4 text-center text-sm font-medium">{error}</div>}
+                        <form onSubmit={handleLogin}>
+                            <input type="text" placeholder="Логин" value={login} onChange={e=>setLogin(e.target.value)}
+                                className="w-full mb-4 px-4 py-3 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-gray-50" />
+                            <input type="password" placeholder="Пароль" value={password} onChange={e=>setPassword(e.target.value)}
+                                className="w-full mb-6 px-4 py-3 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-gray-50" />
+                            <button className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 px-4 rounded-xl transition-colors mb-4 shadow-md">Войти в систему</button>
+                            <button type="button" onClick={onBack} className="w-full text-slate-500 hover:text-slate-700 text-sm font-medium">← Вернуться к тесту</button>
+                        </form>
+                    </div>
+                </div>
+            );
+        }
+
+        function AdminPanel({ config, onLogout }) {
+            const [activeTab, setActiveTab] = useState('results'); 
+
+            return (
+                <div className="min-h-screen bg-slate-50 flex flex-col md:flex-row fade-in">
+                    {/* Боковое меню */}
+                    <div className="w-full md:w-72 bg-slate-900 text-slate-300 flex flex-col shadow-2xl z-20">
+                        <div className="p-6 font-bold text-xl text-white border-b border-slate-800 flex items-center justify-between">
+                            <span className="flex items-center gap-2">🎓 AdminPanel</span>
+                        </div>
+                        <div className="flex-1 p-4 space-y-2 mt-4">
+                            <button onClick={() => setActiveTab('results')} className={`w-full text-left px-5 py-4 rounded-xl flex items-center gap-3 font-medium transition-all ${activeTab === 'results' ? 'bg-indigo-600 text-white shadow-lg' : 'hover:bg-slate-800 text-slate-400 hover:text-white'}`}>
+                                📊 Результаты
+                            </button>
+                            <button onClick={() => setActiveTab('questions')} className={`w-full text-left px-5 py-4 rounded-xl flex items-center gap-3 font-medium transition-all ${activeTab === 'questions' ? 'bg-indigo-600 text-white shadow-lg' : 'hover:bg-slate-800 text-slate-400 hover:text-white'}`}>
+                                📝 Редактор вопросов
+                            </button>
+                            <button onClick={() => setActiveTab('settings')} className={`w-full text-left px-5 py-4 rounded-xl flex items-center gap-3 font-medium transition-all ${activeTab === 'settings' ? 'bg-indigo-600 text-white shadow-lg' : 'hover:bg-slate-800 text-slate-400 hover:text-white'}`}>
+                                ⚙️ Настройки
+                            </button>
+                        </div>
+                        <div className="p-4 border-t border-slate-800">
+                            <button onClick={onLogout} className="w-full flex items-center justify-center gap-2 text-sm bg-slate-800 hover:bg-red-500 hover:text-white text-slate-400 px-4 py-3 rounded-xl transition-colors font-medium">
+                                🚪 Выйти из панели
+                            </button>
+                        </div>
+                    </div>
+                    
+                    {/* Основной контент */}
+                    <div className="flex-1 p-6 md:p-10 overflow-y-auto h-screen bg-slate-50">
+                        {activeTab === 'results' && <AdminResults config={config} />}
+                        {activeTab === 'questions' && <AdminQuestions />}
+                        {activeTab === 'settings' && <AdminSettings config={config} />}
+                    </div>
+                </div>
+            );
+        }
+
+        // --- Вкладки Админа ---
+
+        function AdminResults({ config }) {
+            const [results, setResults] = useState([]);
+            const [filterGroup, setFilterGroup] = useState('Все');
+
+            useEffect(() => {
+                const unsub = db.collection(getPath('results')).orderBy('timestamp', 'desc').onSnapshot(snap => {
+                    setResults(snap.docs.map(d => ({id: d.id, ...d.data(), expanded: false})));
+                });
+                return () => unsub();
+            }, []);
+
+            const toggleExpand = (id) => {
+                setResults(results.map(r => r.id === id ? {...r, expanded: !r.expanded} : r));
+            };
+
+            const adjustScore = async (id, currentScore, delta) => {
+                const newScore = Math.max(0, currentScore + delta);
+                await db.collection(getPath('results')).doc(id).update({ score: newScore });
+            };
+
+            const deleteResult = async (id) => {
+                if(confirm('Вы уверены, что хотите удалить результат этого студента?')) {
+                    await db.collection(getPath('results')).doc(id).delete();
+                }
+            };
+
+            const filtered = filterGroup === 'Все' ? results : results.filter(r => r.group === filterGroup);
+            const avgScore = filtered.length ? (filtered.reduce((sum, r) => sum + r.score, 0) / filtered.length).toFixed(1) : 0;
+
+            return (
+                <div className="fade-in max-w-6xl mx-auto">
+                    <div className="flex flex-col md:flex-row justify-between items-start md:items-end mb-8 gap-4">
+                        <div>
+                            <h2 className="text-3xl font-extrabold text-slate-800 mb-2">Статистика и Результаты</h2>
+                            <p className="text-slate-500 font-medium bg-white px-4 py-2 rounded-lg shadow-sm inline-block border border-slate-100">
+                                Всего сдали: <span className="font-bold text-slate-800">{filtered.length}</span> | Средний балл: <span className="font-bold text-indigo-600">{avgScore}</span>
+                            </p>
+                        </div>
+                        <div className="flex items-center gap-3 bg-white p-2 rounded-xl shadow-sm border border-slate-100">
+                            <span className="text-slate-500 text-sm font-medium pl-2">Фильтр:</span>
+                            <select value={filterGroup} onChange={e => setFilterGroup(e.target.value)} className="px-4 py-2 border-none bg-slate-50 rounded-lg text-sm font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer">
+                                <option value="Все">Все группы</option>
+                                {config?.groups?.map((g,i) => <option key={i} value={g}>{g}</option>)}
+                            </select>
+                        </div>
+                    </div>
+
+                    <div className="bg-white shadow-sm border border-slate-200 rounded-2xl overflow-hidden">
+                        <div className="overflow-x-auto">
+                            <table className="w-full text-left border-collapse">
+                                <thead>
+                                    <tr className="bg-slate-50 text-slate-500 text-xs uppercase tracking-wider border-b border-slate-200">
+                                        <th className="p-5 font-bold">Студент</th>
+                                        <th className="p-5 font-bold">Группа</th>
+                                        <th className="p-5 font-bold">Дата сдачи</th>
+                                        <th className="p-5 font-bold text-center">Баллы</th>
+                                        <th className="p-5 font-bold text-right">Управление</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {filtered.length === 0 && <tr><td colSpan="5" className="p-10 text-center text-slate-400 font-medium">Нет данных для отображения</td></tr>}
+                                    {filtered.map(r => (
+                                        <React.Fragment key={r.id}>
+                                            <tr className="border-b border-slate-100 hover:bg-indigo-50 transition-colors group">
+                                                <td className="p-5 font-bold text-slate-800">{r.studentName}</td>
+                                                <td className="p-5 text-slate-600 font-medium">
+                                                    <span className="bg-slate-100 px-3 py-1 rounded-full text-xs">{r.group}</span>
+                                                </td>
+                                                <td className="p-5 text-slate-500 text-sm">
+                                                    {r.timestamp ? new Date(r.timestamp.toDate()).toLocaleString('ru-RU', {day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit'}) : 'Только что'}
+                                                </td>
+                                                <td className="p-5 text-center">
+                                                    <div className="flex items-center justify-center gap-1 bg-slate-50 rounded-lg p-1 w-max mx-auto border border-slate-200">
+                                                        <button onClick={()=>adjustScore(r.id, r.score, -1)} className="w-7 h-7 rounded-md bg-white hover:bg-red-100 text-slate-600 flex items-center justify-center font-bold shadow-sm transition-colors">-</button>
+                                                        <span className="font-black text-lg w-10 text-indigo-700">{r.score}</span>
+                                                        <button onClick={()=>adjustScore(r.id, r.score, 1)} className="w-7 h-7 rounded-md bg-white hover:bg-green-100 text-slate-600 flex items-center justify-center font-bold shadow-sm transition-colors">+</button>
+                                                    </div>
+                                                </td>
+                                                <td className="p-5 text-right space-x-3">
+                                                    <button onClick={() => toggleExpand(r.id)} className="text-indigo-600 hover:text-indigo-800 text-sm font-bold bg-indigo-50 px-3 py-1.5 rounded-lg transition-colors">
+                                                        {r.expanded ? 'Скрыть ответы' : 'Ответы ⬇'}
+                                                    </button>
+                                                    <button onClick={() => deleteResult(r.id)} className="text-red-400 hover:text-red-600 text-lg transition-colors" title="Удалить">🗑️</button>
+                                                </td>
+                                            </tr>
+                                            {r.expanded && (
+                                                <tr className="bg-slate-50 border-b-2 border-indigo-100">
+                                                    <td colSpan="5" className="p-6">
+                                                        <div className="space-y-4 max-h-[500px] overflow-y-auto bg-white p-6 rounded-xl border border-slate-200 shadow-inner">
+                                                            <h4 className="font-bold text-slate-700 border-b pb-2 mb-4">Детализация ответов:</h4>
+                                                            {r.answers.map((ans, idx) => (
+                                                                <div key={idx} className="text-sm p-3 rounded-lg bg-slate-50 border border-slate-100">
+                                                                    <div className="font-semibold text-slate-800 mb-2 leading-relaxed"><span className="text-slate-400 mr-2">#{idx+1}</span>{ans.questionText}</div>
+                                                                    <div className={`flex items-start gap-2 font-medium ${ans.isCorrect ? 'text-green-700 bg-green-50 p-2 rounded' : 'text-red-700 bg-red-50 p-2 rounded'}`}>
+                                                                        <span className="mt-0.5">{ans.isCorrect ? '✅' : '❌'}</span> 
+                                                                        <span>{ans.selectedText}</span>
+                                                                    </div>
+                                                                </div>
+                                                            ))}
+                                                        </div>
+                                                    </td>
+                                                </tr>
+                                            )}
+                                        </React.Fragment>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            );
+        }
+
+        function AdminQuestions() {
+            const [questions, setQuestions] = useState([]);
+            const [editingId, setEditingId] = useState(null);
+
+            useEffect(() => {
+                const unsub = db.collection(getPath('questions')).orderBy('num').onSnapshot(snap => {
+                    setQuestions(snap.docs.map(d => ({id: d.id, ...d.data()})));
+                });
+                return () => unsub();
+            }, []);
+
+            const addQuestion = async () => {
+                const newNum = questions.length ? Math.max(...questions.map(q=>q.num)) + 1 : 1;
+                await db.collection(getPath('questions')).add({
+                    num: newNum,
+                    text: "Новый вопрос. Нажмите 'Изменить', чтобы отредактировать.",
+                    options: [
+                        {text: "Правильный вариант ответа", isCorrect: true},
+                        {text: "Неправильный вариант", isCorrect: false}
+                    ]
+                });
+            };
+
+            const deleteQuestion = async (id) => {
+                if(confirm('Точно удалить этот вопрос навсегда?')) {
+                    await db.collection(getPath('questions')).doc(id).delete();
+                }
+            };
+
+            const updateQuestion = async (id, data) => {
+                await db.collection(getPath('questions')).doc(id).update(data);
+                setEditingId(null);
+            };
+
+            const moveQuestion = async (index, direction) => {
+                if (index + direction < 0 || index + direction >= questions.length) return;
+                const q1 = questions[index];
+                const q2 = questions[index + direction];
+                // Меняем num местами
+                await db.collection(getPath('questions')).doc(q1.id).update({num: q2.num});
+                await db.collection(getPath('questions')).doc(q2.id).update({num: q1.num});
+            };
+
+            return (
+                <div className="fade-in max-w-5xl mx-auto">
+                    <div className="flex justify-between items-center mb-8 bg-white p-4 rounded-2xl shadow-sm border border-slate-200">
+                        <div className="pl-2">
+                            <h2 className="text-3xl font-extrabold text-slate-800">Редактор тестов</h2>
+                            <p className="text-slate-500 font-medium text-sm mt-1">Вопросов в базе: {questions.length}</p>
+                        </div>
+                        <button onClick={addQuestion} className="bg-indigo-600 hover:bg-indigo-700 text-white px-6 py-3 rounded-xl font-bold shadow-md transition-colors flex items-center gap-2">
+                            <span className="text-xl">➕</span> Создать вопрос
+                        </button>
+                    </div>
+
+                    <div className="space-y-4">
+                        {questions.map((q, index) => (
+                            <div key={q.id} className={`bg-white p-6 rounded-2xl shadow-sm border transition-all ${editingId === q.id ? 'border-indigo-400 ring-4 ring-indigo-50' : 'border-slate-200 hover:border-indigo-200'} flex gap-6`}>
+                                {/* Блок управления порядком */}
+                                <div className="flex flex-col items-center justify-center gap-2 border-r border-slate-100 pr-6">
+                                    <button onClick={()=>moveQuestion(index, -1)} disabled={index===0} className="w-8 h-8 flex items-center justify-center rounded-full bg-slate-50 text-slate-400 hover:bg-indigo-100 hover:text-indigo-600 disabled:opacity-30 transition-colors">▲</button>
+                                    <span className="font-black text-xl text-slate-300">{q.num}</span>
+                                    <button onClick={()=>moveQuestion(index, 1)} disabled={index===questions.length-1} className="w-8 h-8 flex items-center justify-center rounded-full bg-slate-50 text-slate-400 hover:bg-indigo-100 hover:text-indigo-600 disabled:opacity-30 transition-colors">▼</button>
+                                </div>
+
+                                {/* Контент */}
+                                <div className="flex-1">
+                                    {editingId === q.id ? (
+                                        <QuestionEditor q={q} onSave={(data) => updateQuestion(q.id, data)} onCancel={() => setEditingId(null)} />
+                                    ) : (
+                                        <div>
+                                            <div className="flex justify-between items-start mb-4">
+                                                <h3 className="font-bold text-lg text-slate-800 whitespace-pre-wrap leading-relaxed pr-4">{q.text}</h3>
+                                                <div className="flex gap-2 shrink-0">
+                                                    <button onClick={()=>setEditingId(q.id)} className="text-indigo-600 hover:bg-indigo-50 px-3 py-1.5 rounded-lg text-sm font-bold border border-transparent hover:border-indigo-100 transition-colors">✏️ Изменить</button>
+                                                    <button onClick={()=>deleteQuestion(q.id)} className="text-red-500 hover:bg-red-50 px-3 py-1.5 rounded-lg text-sm font-bold border border-transparent hover:border-red-100 transition-colors">🗑️ Удалить</button>
+                                                </div>
+                                            </div>
+                                            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                                                {q.options.map((opt, i) => (
+                                                    <div key={i} className={`text-sm px-4 py-3 rounded-xl border flex items-center gap-3 ${opt.isCorrect ? 'bg-green-50 text-green-900 border-green-200 font-medium' : 'text-slate-600 bg-slate-50 border-slate-100'}`}>
+                                                        <div className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 ${opt.isCorrect ? 'bg-green-500 text-white text-xs' : 'bg-slate-200'}`}>
+                                                            {opt.isCorrect ? '✓' : ''}
+                                                        </div>
+                                                        <span className="leading-tight">{opt.text}</span>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            );
+        }
+
+        // Вспомогательный редактор внутри вопроса
+        function QuestionEditor({ q, onSave, onCancel }) {
+            const [text, setText] = useState(q.text);
+            const [num, setNum] = useState(q.num);
+            const [options, setOptions] = useState([...q.options]);
+
+            const updateOption = (idx, field, val) => {
+                const newOpts = [...options];
+                newOpts[idx][field] = val;
+                setOptions(newOpts);
+            };
+
+            const setCorrect = (idx) => {
+                const newOpts = options.map((opt, i) => ({...opt, isCorrect: i === idx}));
+                setOptions(newOpts);
+            };
+
+            const addOption = () => setOptions([...options, {text: "Новый вариант", isCorrect: false}]);
+            const removeOption = (idx) => setOptions(options.filter((_, i) => i !== idx));
+
+            return (
+                <div className="animate-fade-in bg-indigo-50/30 p-4 rounded-xl border border-indigo-100">
+                    <div className="flex gap-4 mb-5">
+                        <div className="w-24">
+                            <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Номер</label>
+                            <input type="number" value={num} onChange={e=>setNum(Number(e.target.value))} className="w-full border-2 border-slate-200 rounded-lg p-3 font-bold focus:border-indigo-500 outline-none" />
+                        </div>
+                        <div className="flex-1">
+                            <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Текст вопроса</label>
+                            <textarea value={text} onChange={e=>setText(e.target.value)} rows="3" className="w-full border-2 border-slate-200 rounded-lg p-3 font-medium focus:border-indigo-500 outline-none resize-y" placeholder="Введите текст..."></textarea>
+                        </div>
+                    </div>
+                    
+                    <div className="space-y-3 mb-6">
+                        <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Варианты ответов (отметьте правильный)</label>
+                        {options.map((opt, idx) => (
+                            <div key={idx} className={`flex items-center gap-3 p-2 rounded-lg border-2 transition-colors ${opt.isCorrect ? 'border-green-300 bg-green-50' : 'border-slate-200 bg-white'}`}>
+                                <div className="px-2" title="Правильный ответ">
+                                    <input type="radio" name={`correct_${q.id}`} checked={opt.isCorrect} onChange={() => setCorrect(idx)} className="w-6 h-6 text-green-600 focus:ring-green-500 cursor-pointer" />
+                                </div>
+                                <input type="text" value={opt.text} onChange={e=>updateOption(idx, 'text', e.target.value)} className="flex-1 bg-transparent p-2 outline-none font-medium text-slate-800" placeholder="Текст варианта" />
+                                <button onClick={()=>removeOption(idx)} className="text-slate-400 hover:bg-red-100 hover:text-red-600 w-10 h-10 rounded-lg flex items-center justify-center transition-colors">✕</button>
+                            </div>
+                        ))}
+                        <button onClick={addOption} className="text-indigo-600 bg-indigo-50 hover:bg-indigo-100 px-4 py-2 rounded-lg text-sm font-bold mt-2 transition-colors inline-flex items-center gap-2"><span>+</span> Добавить вариант</button>
+                    </div>
+
+                    <div className="flex gap-3 justify-end pt-4 border-t border-slate-200">
+                        <button onClick={onCancel} className="px-6 py-2.5 rounded-xl text-slate-600 hover:bg-slate-200 font-bold transition-colors">Отмена</button>
+                        <button onClick={() => onSave({text, num, options})} className="px-6 py-2.5 rounded-xl bg-green-500 hover:bg-green-600 text-white font-bold transition-colors shadow-md flex items-center gap-2">💾 Сохранить вопрос</button>
+                    </div>
+                </div>
+            );
+        }
+
+        function AdminSettings({ config }) {
+            const [newGroup, setNewGroup] = useState('');
+            const [adminUser, setAdminUser] = useState(config.adminUser);
+            const [adminPass, setAdminPass] = useState(config.adminPass);
+            const [saved, setSaved] = useState(false);
+
+            const toggleStatus = async () => {
+                await db.collection(getPath('settings')).doc('config').update({ isOpen: !config.isOpen });
+            };
+
+            const addGroup = async (e) => {
+                e.preventDefault();
+                if(!newGroup.trim()) return;
+                const updatedGroups = [...(config.groups || []), newGroup.trim()];
+                await db.collection(getPath('settings')).doc('config').update({ groups: updatedGroups });
+                setNewGroup('');
+            };
+
+            const removeGroup = async (g) => {
+                if(confirm(`Удалить группу "${g}"?`)) {
+                    const updatedGroups = config.groups.filter(x => x !== g);
+                    await db.collection(getPath('settings')).doc('config').update({ groups: updatedGroups });
+                }
+            };
+
+            const saveCreds = async (e) => {
+                e.preventDefault();
+                await db.collection(getPath('settings')).doc('config').update({ adminUser, adminPass });
+                setSaved(true);
+                setTimeout(() => setSaved(false), 3000);
+            };
+
+            return (
+                <div className="fade-in max-w-4xl mx-auto space-y-8">
+                    <h2 className="text-3xl font-extrabold text-slate-800 mb-8 border-b pb-4">⚙️ Настройки платформы</h2>
+
+                    {/* Статус теста */}
+                    <div className="bg-white p-8 rounded-2xl shadow-sm border border-slate-200 flex flex-col md:flex-row items-center justify-between gap-6">
+                        <div>
+                            <h3 className="font-bold text-xl text-slate-800 mb-2">Глобальный доступ к тесту</h3>
+                            <p className="text-slate-500 font-medium">Если тест закрыт, студенты увидят экран блокировки и не смогут начать прохождение.</p>
+                        </div>
+                        <button onClick={toggleStatus} className={`px-8 py-4 rounded-2xl font-black text-white transition-all shadow-lg min-w-[250px] text-lg flex justify-center items-center gap-3 ${config.isOpen ? 'bg-green-500 hover:bg-green-600 ring-4 ring-green-100' : 'bg-red-500 hover:bg-red-600 ring-4 ring-red-100'}`}>
+                            {config.isOpen ? '🟢 ТЕСТ ОТКРЫТ' : '🔴 ТЕСТ ЗАКРЫТ'}
+                        </button>
+                    </div>
+
+                    <div className="grid md:grid-cols-2 gap-8">
+                        {/* Группы */}
+                        <div className="bg-white p-8 rounded-2xl shadow-sm border border-slate-200">
+                            <h3 className="font-bold text-xl text-slate-800 mb-6 flex items-center gap-2">👥 Учебные группы</h3>
+                            <form onSubmit={addGroup} className="flex gap-2 mb-6">
+                                <input type="text" value={newGroup} onChange={e=>setNewGroup(e.target.value)} placeholder="Название (напр. ИСП-21)" className="flex-1 border-2 border-slate-200 bg-slate-50 rounded-xl p-3 outline-none font-bold focus:border-indigo-500" />
+                                <button type="submit" className="bg-indigo-600 text-white px-5 py-3 rounded-xl hover:bg-indigo-700 font-bold transition shadow-sm">Добавить</button>
+                            </form>
+                            <div className="flex flex-wrap gap-3 bg-slate-50 p-4 rounded-xl border border-slate-100 min-h-[100px]">
+                                {config?.groups?.map((g, i) => (
+                                    <div key={i} className="bg-white text-indigo-900 px-4 py-2 rounded-lg text-sm font-bold flex items-center gap-3 border shadow-sm group">
+                                        {g}
+                                        <button onClick={()=>removeGroup(g)} className="text-slate-300 hover:text-red-500 hover:bg-red-50 w-6 h-6 rounded flex justify-center items-center transition-colors">✕</button>
+                                    </div>
+                                ))}
+                                {(!config?.groups || config.groups.length === 0) && <span className="text-sm text-slate-400 font-medium m-auto">Нет добавленных групп</span>}
+                            </div>
+                        </div>
+
+                        {/* Доступы */}
+                        <div className="bg-white p-8 rounded-2xl shadow-sm border border-slate-200">
+                            <h3 className="font-bold text-xl text-slate-800 mb-6 flex items-center gap-2">🔐 Доступы администратора</h3>
+                            <form onSubmit={saveCreds} className="space-y-5 bg-slate-50 p-6 rounded-xl border border-slate-100">
+                                <div>
+                                    <label className="block text-sm font-bold text-slate-500 uppercase mb-2">Логин</label>
+                                    <input type="text" value={adminUser} onChange={e=>setAdminUser(e.target.value)} className="w-full border-2 border-slate-200 rounded-xl p-3 outline-none focus:border-indigo-500 font-bold" required />
+                                </div>
+                                <div>
+                                    <label className="block text-sm font-bold text-slate-500 uppercase mb-2">Пароль</label>
+                                    <input type="text" value={adminPass} onChange={e=>setAdminPass(e.target.value)} className="w-full border-2 border-slate-200 rounded-xl p-3 outline-none focus:border-indigo-500 font-bold" required />
+                                </div>
+                                <button type="submit" className={`w-full text-white font-bold px-4 py-4 rounded-xl transition-all shadow-md flex justify-center items-center gap-2 ${saved ? 'bg-green-500 hover:bg-green-600' : 'bg-slate-800 hover:bg-slate-900'}`}>
+                                    {saved ? <><span className="text-xl">✅</span> Успешно сохранено</> : '💾 Сохранить доступы'}
+                                </button>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
